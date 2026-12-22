@@ -1,6 +1,6 @@
 {
   "name": "opencode-repo-stats",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Tiny OpenCode TUI sidebar panel: open issues, open PRs and last main-branch update for the current session's repo",
   "type": "module",
   "license": "MIT",
