@@ -115,8 +115,14 @@ export default Plugin.define({
       }
     }, REFRESH_MS);
 
-    const muted = context.theme?.text?.muted ?? "#8b8b93";
-    const base = context.theme?.text?.base ?? "#d4d4d8";
+    // Read theme tokens reactively (context.theme is a live accessor). Reading
+    // them once at setup froze the colours of whichever mode was active when the
+    // plugin loaded, so after a light -> dark switch the text kept the light-mode
+    // navy on the dark panel background (unreadable contrast).
+    const themeColors = () => ({
+      muted: context.theme?.text?.muted ?? "#8b8b93",
+      base: context.theme?.text?.base ?? "#d4d4d8",
+    });
 
     const release = context.ui.slot({
       append: "sidebar.content",
@@ -129,21 +135,31 @@ export default Plugin.define({
         const d = dir();
         if (d && !entry()) void refresh(d);
 
+        const colors = themeColors();
         const header = _$createElement("text");
         _$insert(header, () => `Repo stats · ${entry()?.repo ?? ""}`);
-        _$setProp(header, "fg", muted);
+        _$setProp(header, "fg", colors.muted);
 
         const issues = _$createElement("text");
         _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
-        _$setProp(issues, "fg", base);
+        _$setProp(issues, "fg", colors.base);
 
         const prs = _$createElement("text");
         _$insert(prs, () => `PRs: ${entry()?.prs ?? "…"}`);
-        _$setProp(prs, "fg", base);
+        _$setProp(prs, "fg", colors.base);
 
         const main = _$createElement("text");
         _$insert(main, () => `Main update: ${entry()?.main ?? "…"}`);
-        _$setProp(main, "fg", muted);
+        _$setProp(main, "fg", colors.muted);
+
+        // Keep the colours in sync when the user switches theme or light/dark mode.
+        createEffect(() => {
+          const t = themeColors();
+          _$setProp(header, "fg", t.muted);
+          _$setProp(issues, "fg", t.base);
+          _$setProp(prs, "fg", t.base);
+          _$setProp(main, "fg", t.muted);
+        });
 
         const box = _$createElement("box");
         _$setProp(box, "flexDirection", "column");
