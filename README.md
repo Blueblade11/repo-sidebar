@@ -1,6 +1,6 @@
 # opencode-repo-stats
 
-A tiny OpenCode TUI sidebar plugin that shows GitHub stats for the **current session's workspace**:
+A tiny [OpenCode](https://opencode.ai) TUI sidebar plugin that shows GitHub stats for the **current session's workspace**:
 
 - number of open issues
 - number of open pull requests
@@ -10,15 +10,21 @@ It hides itself entirely when the workspace has no GitHub remote, so non-repo se
 
 ## Install
 
-Add the plugin to `~/.config/opencode/cli.json`:
+```sh
+opencode plugin add opencode-repo-stats
+```
+
+Then restart OpenCode. The panel appears in the sidebar showing `Repo stats · <owner>/<repo>`.
+
+Alternatively, add it to `~/.config/opencode/cli.json`:
 
 ```json
 {
-  "plugins": ["github:Blueblade11/repo-sidebar"]
+  "plugins": ["opencode-repo-stats"]
 }
 ```
 
-Or for local development, point at a cloned folder:
+Or point at a local clone:
 
 ```json
 {
@@ -26,11 +32,20 @@ Or for local development, point at a cloned folder:
 }
 ```
 
-Restart OpenCode. The panel appears in the sidebar showing `Repo stats · <owner>/<repo>`.
+## Requirements
+
+- OpenCode 2.x with TUI plugin support
+- `gh` CLI installed and authenticated (`gh auth login`)
+- A git remote named `origin` pointing at a GitHub repository
 
 ## Behaviour
 
-- Detects the repo from `git remote get-url origin` in the session's workspace directory (not the launch directory), so switching between projects shows the right numbers.
+- Detects the repo from `git remote get-url origin` in the **session's workspace directory** (not the launch directory), so switching between projects shows the right numbers.
+- Uses the GitHub search API (`is:issue is:open` / `is:pr is:open`) via `gh api`, so counts are accurate even with more than 30 open issues.
 - Refreshes every 5 minutes.
-- Uses `gh` (must be installed and authenticated) with hidden console windows on Windows.
+- Uses hidden console windows on Windows (no console flashes).
 - Renders nothing when the workspace is not a GitHub repository.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

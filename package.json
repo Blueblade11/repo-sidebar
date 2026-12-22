@@ -1,8 +1,30 @@
 {
   "name": "opencode-repo-stats",
   "version": "1.0.0",
-  "description": "Tiny sidebar panel: open issues, open PRs and last main-branch update for the current repo",
+  "description": "Tiny OpenCode TUI sidebar panel: open issues, open PRs and last main-branch update for the current session's repo",
   "type": "module",
+  "license": "MIT",
+  "author": "Oscar <oscar.oc.harness@protonmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Blueblade11/repo-sidebar.git"
+  },
+  "homepage": "https://github.com/Blueblade11/repo-sidebar#readme",
+  "bugs": "https://github.com/Blueblade11/repo-sidebar/issues",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-tui",
+    "sidebar",
+    "github",
+    "issues",
+    "pull-requests"
+  ],
+  "files": [
+    "tui.js",
+    "README.md",
+    "LICENSE"
+  ],
   "exports": {
     "./tui": "./tui.js"
   },
