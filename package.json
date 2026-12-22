@@ -1,0 +1,17 @@
+{
+  "name": "opencode-repo-stats",
+  "version": "1.0.0",
+  "description": "Tiny sidebar panel: open issues, open PRs and last main-branch update for the current repo",
+  "type": "module",
+  "exports": {
+    "./tui": "./tui.js"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.0.0 <3",
+    "@opentui/solid": ">=0.5.8",
+    "solid-js": ">=1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": { "optional": true }
+  }
+}
