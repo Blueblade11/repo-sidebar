@@ -5,12 +5,42 @@ import { createElement as _$createElement, insert as _$insert, insertNode as _$i
 import { createSignal, createEffect } from "solid-js";
 import { Plugin } from "@opencode/plugin/tui";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 
 const REFRESH_MS = 5 * 60 * 1000;
 
+// Resolve tool binaries to absolute paths when possible. The OpenCode host process
+// may not have `git`/`gh` on PATH (ENOENT), which previously made every count
+// render as a bare "?". Known install locations are tried first; bare names are
+// kept as a last resort so a working PATH still wins.
+const BIN_CANDIDATES = {
+  git: ["C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files\\Git\\bin\\git.exe", "git"],
+  gh: ["C:\\Program Files\\GitHub CLI\\gh.exe", "gh"],
+};
+
+function resolveBin(fallback, candidates) {
+  for (const c of candidates) {
+    if (/[\\/]/.test(c)) {
+      try {
+        if (existsSync(c)) return c;
+      } catch {
+        // ignore and try next candidate
+      }
+    } else {
+      // Bare name: defer to PATH resolution at exec time.
+      return c;
+    }
+  }
+  return fallback;
+}
+
+const GIT_BIN = resolveBin("git", BIN_CANDIDATES.git);
+const GH_BIN = resolveBin("gh", BIN_CANDIDATES.gh);
+
 function run(cmd, args, cwd) {
+  const bin = cmd === "git" ? GIT_BIN : cmd === "gh" ? GH_BIN : cmd;
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: 15000, maxBuffer: 1 << 20, windowsHide: true },
+    execFile(bin, args, { cwd, timeout: 15000, maxBuffer: 1 << 20, windowsHide: true },
       (err, stdout) => resolve(err ? undefined : String(stdout).trim()));
   });
 }
@@ -62,7 +92,15 @@ export default Plugin.define({
         if (stopped) return;
         setCache((prev) => ({
           ...prev,
-          [cwd]: { hidden: false, issues: issues ?? "?", prs: prs ?? "?", main: relativeTime(last), repo },
+          [cwd]: {
+            hidden: false,
+            // A failed/empty fetch shows a clear unknown state instead of a bare "?".
+            // The next refresh re-attempts, so transient errors are not sticky.
+            issues: issues || "unknown",
+            prs: prs || "unknown",
+            main: relativeTime(last),
+            repo,
+          },
         }));
       } finally {
         inFlight.delete(cwd);
