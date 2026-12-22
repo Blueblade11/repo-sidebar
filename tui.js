@@ -119,9 +119,12 @@ export default Plugin.define({
     // them once at setup froze the colours of whichever mode was active when the
     // plugin loaded, so after a light -> dark switch the text kept the light-mode
     // navy on the dark panel background (unreadable contrast).
+    // context.theme.text.* are RGBA instances from @opentui/core, accepted
+    // directly by `fg`; avoid text.muted (too low contrast on light surfaces)
+    // and use text.base for every line.
     const themeColors = () => ({
-      muted: context.theme?.text?.muted ?? "#8b8b93",
-      base: context.theme?.text?.base ?? "#d4d4d8",
+      base: context.theme?.text?.base ?? (context.themeMode === "light" ? "#0d2a4a" : "#e8faff"),
+      bg: context.theme?.background?.raised?.base ?? context.theme?.background?.base,
     });
 
     const release = context.ui.slot({
@@ -138,7 +141,7 @@ export default Plugin.define({
         const colors = themeColors();
         const header = _$createElement("text");
         _$insert(header, () => `Repo stats · ${entry()?.repo ?? ""}`);
-        _$setProp(header, "fg", colors.muted);
+        _$setProp(header, "fg", colors.base);
 
         const issues = _$createElement("text");
         _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
@@ -150,20 +153,19 @@ export default Plugin.define({
 
         const main = _$createElement("text");
         _$insert(main, () => `Main update: ${entry()?.main ?? "…"}`);
-        _$setProp(main, "fg", colors.muted);
-
-        // Keep the colours in sync when the user switches theme or light/dark mode.
-        createEffect(() => {
-          const t = themeColors();
-          _$setProp(header, "fg", t.muted);
-          _$setProp(issues, "fg", t.base);
-          _$setProp(prs, "fg", t.base);
-          _$setProp(main, "fg", t.muted);
-        });
+        _$setProp(main, "fg", colors.base);
 
         const box = _$createElement("box");
         _$setProp(box, "flexDirection", "column");
+        _$setProp(box, "bg", colors.bg);
         for (const el of [header, issues, prs, main]) _$insertNode(box, el);
+
+        // Keep colours in sync when the user switches theme or light/dark mode.
+        createEffect(() => {
+          const t = themeColors();
+          for (const el of [header, issues, prs, main]) _$setProp(el, "fg", t.base);
+          _$setProp(box, "bg", t.bg);
+        });
 
         // Reactively hide the whole panel when this workspace has no GitHub remote.
         createEffect(() => {
