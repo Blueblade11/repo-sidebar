@@ -5,12 +5,42 @@ import { createElement as _$createElement, insert as _$insert, insertNode as _$i
 import { createSignal, createEffect } from "solid-js";
 import { Plugin } from "@opencode/plugin/tui";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 
 const REFRESH_MS = 5 * 60 * 1000;
 
+// Resolve tool binaries to absolute paths when possible. The OpenCode host process
+// may not have `git`/`gh` on PATH (ENOENT), which previously made every count
+// render as a bare "?". Known install locations are tried first; bare names are
+// kept as a last resort so a working PATH still wins.
+const BIN_CANDIDATES = {
+  git: ["C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files\\Git\\bin\\git.exe", "git"],
+  gh: ["C:\\Program Files\\GitHub CLI\\gh.exe", "gh"],
+};
+
+function resolveBin(fallback, candidates) {
+  for (const c of candidates) {
+    if (/[\\/]/.test(c)) {
+      try {
+        if (existsSync(c)) return c;
+      } catch {
+        // ignore and try next candidate
+      }
+    } else {
+      // Bare name: defer to PATH resolution at exec time.
+      return c;
+    }
+  }
+  return fallback;
+}
+
+const GIT_BIN = resolveBin("git", BIN_CANDIDATES.git);
+const GH_BIN = resolveBin("gh", BIN_CANDIDATES.gh);
+
 function run(cmd, args, cwd) {
+  const bin = cmd === "git" ? GIT_BIN : cmd === "gh" ? GH_BIN : cmd;
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: 15000, maxBuffer: 1 << 20, windowsHide: true },
+    execFile(bin, args, { cwd, timeout: 15000, maxBuffer: 1 << 20, windowsHide: true },
       (err, stdout) => resolve(err ? undefined : String(stdout).trim()));
   });
 }
@@ -62,7 +92,15 @@ export default Plugin.define({
         if (stopped) return;
         setCache((prev) => ({
           ...prev,
-          [cwd]: { hidden: false, issues: issues ?? "?", prs: prs ?? "?", main: relativeTime(last), repo },
+          [cwd]: {
+            hidden: false,
+            // A failed/empty fetch shows a clear unknown state instead of a bare "?".
+            // The next refresh re-attempts, so transient errors are not sticky.
+            issues: issues || "unknown",
+            prs: prs || "unknown",
+            main: relativeTime(last),
+            repo,
+          },
         }));
       } finally {
         inFlight.delete(cwd);
@@ -77,8 +115,17 @@ export default Plugin.define({
       }
     }, REFRESH_MS);
 
-    const muted = context.theme?.text?.muted ?? "#8b8b93";
-    const base = context.theme?.text?.base ?? "#d4d4d8";
+    // Read theme tokens reactively (context.theme is a live accessor). Reading
+    // them once at setup froze the colours of whichever mode was active when the
+    // plugin loaded, so after a light -> dark switch the text kept the light-mode
+    // navy on the dark panel background (unreadable contrast).
+    // context.theme.text.* are RGBA instances from @opentui/core, accepted
+    // directly by `fg`; avoid text.muted (too low contrast on light surfaces)
+    // and use text.base for every line.
+    const themeColors = () => ({
+      base: context.theme?.text?.base ?? (context.themeMode === "light" ? "#0d2a4a" : "#e8faff"),
+      bg: context.theme?.background?.raised?.base ?? context.theme?.background?.base,
+    });
 
     const release = context.ui.slot({
       append: "sidebar.content",
@@ -91,25 +138,34 @@ export default Plugin.define({
         const d = dir();
         if (d && !entry()) void refresh(d);
 
+        const colors = themeColors();
         const header = _$createElement("text");
         _$insert(header, () => `Repo stats · ${entry()?.repo ?? ""}`);
-        _$setProp(header, "fg", muted);
+        _$setProp(header, "fg", colors.base);
 
         const issues = _$createElement("text");
         _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
-        _$setProp(issues, "fg", base);
+        _$setProp(issues, "fg", colors.base);
 
         const prs = _$createElement("text");
         _$insert(prs, () => `PRs: ${entry()?.prs ?? "…"}`);
-        _$setProp(prs, "fg", base);
+        _$setProp(prs, "fg", colors.base);
 
         const main = _$createElement("text");
         _$insert(main, () => `Main update: ${entry()?.main ?? "…"}`);
-        _$setProp(main, "fg", muted);
+        _$setProp(main, "fg", colors.base);
 
         const box = _$createElement("box");
         _$setProp(box, "flexDirection", "column");
+        _$setProp(box, "bg", colors.bg);
         for (const el of [header, issues, prs, main]) _$insertNode(box, el);
+
+        // Keep colours in sync when the user switches theme or light/dark mode.
+        createEffect(() => {
+          const t = themeColors();
+          for (const el of [header, issues, prs, main]) _$setProp(el, "fg", t.base);
+          _$setProp(box, "bg", t.bg);
+        });
 
         // Reactively hide the whole panel when this workspace has no GitHub remote.
         createEffect(() => {
