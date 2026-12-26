@@ -174,15 +174,9 @@ export default Plugin.define({
       }
     };
 
-    // Only directories a panel actually rendered are ever refreshed. refresh()
-    // is a no-op while the cached entry is still fresh, so this stays quiet.
-    const timer = setInterval(() => {
-      if (stopped) return;
-      for (const dir of activeDirs) {
-        const e = cache()[dir];
-        if (!e || !fresh(e.at)) void refresh(dir);
-      }
-    }, CHECK_MS);
+    // Refresh happens on panel render (per session/workspace switch) instead of
+    // a polling timer, to avoid spawning many processes and overloading the CPU.
+    // activeDirs is still tracked for bookkeeping.
 
     // Read theme tokens reactively (context.theme is a live accessor). Reading
     // them once at setup froze the colours of whichever mode was active when the
