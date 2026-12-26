@@ -42,7 +42,8 @@ Or point at a local clone:
 
 - Detects the repo from `git remote get-url origin` in the **session's workspace directory** (not the launch directory), so switching between projects shows the right numbers.
 - Uses the GitHub search API (`is:issue is:open` / `is:pr is:open`) via `gh api`, so counts are accurate even with more than 30 open issues.
-- Refreshes every 5 minutes.
+- Refreshes only the workspace(s) actually rendered in a sidebar panel (never other sessions), with a 30-minute cache TTL per directory and per-repo sharing of GitHub API stats across worktrees.
+- Caps concurrent `git`/`gh` child processes at 2, so a refresh cannot spike CPU or stall TUI input.
 - Uses hidden console windows on Windows (no console flashes).
 - Renders nothing when the workspace is not a GitHub repository.
 

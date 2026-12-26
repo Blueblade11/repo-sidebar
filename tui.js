@@ -5,13 +5,79 @@ import { createElement as _$createElement, insert as _$insert, insertNode as _$i
 import { createSignal, createEffect } from "solid-js";
 import { Plugin } from "@opencode/plugin/tui";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 
-const REFRESH_MS = 5 * 60 * 1000;
+// Cache TTL: issue/PR counts and the main-branch date do not need 5-minute
+// freshness. A 5-minute timer over EVERY session directory used to spawn
+// ~140 git/gh processes at once and stall TUI input; now a workspace costs
+// 1 git + 3 gh per refresh at most, served from cache for REFRESH_MS.
+const REFRESH_MS = 30 * 60 * 1000;
+// Cheap liveness check: only refreshes entries that actually expired.
+const CHECK_MS = 60 * 1000;
+// Hard cap on concurrent child processes spawned by this plugin.
+const MAX_CONCURRENT = 2;
+
+// Resolve tool binaries to absolute paths when possible. The OpenCode host process
+// may not have `git`/`gh` on PATH (ENOENT), which previously made every count
+// render as a bare "?". Known install locations are tried first; bare names are
+// kept as a last resort so a working PATH still wins.
+const BIN_CANDIDATES = {
+  git: ["C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files\\Git\\bin\\git.exe", "git"],
+  gh: ["C:\\Program Files\\GitHub CLI\\gh.exe", "gh"],
+};
+
+function resolveBin(fallback, candidates) {
+  for (const c of candidates) {
+    if (/[\\/]/.test(c)) {
+      try {
+        if (existsSync(c)) return c;
+      } catch {
+        // ignore and try next candidate
+      }
+    } else {
+      // Bare name: defer to PATH resolution at exec time.
+      return c;
+    }
+  }
+  return fallback;
+}
+
+const GIT_BIN = resolveBin("git", BIN_CANDIDATES.git);
+const GH_BIN = resolveBin("gh", BIN_CANDIDATES.gh);
+
+// --- child-process concurrency gate -----------------------------------------
+let activeProcs = 0;
+const procQueue = [];
+
+function drainQueue() {
+  while (activeProcs < MAX_CONCURRENT && procQueue.length > 0) {
+    const start = procQueue.shift();
+    start();
+  }
+}
 
 function run(cmd, args, cwd) {
+  const bin = cmd === "git" ? GIT_BIN : cmd === "gh" ? GH_BIN : cmd;
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: 15000, maxBuffer: 1 << 20, windowsHide: true },
-      (err, stdout) => resolve(err ? undefined : String(stdout).trim()));
+    const start = () => {
+      activeProcs++;
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        activeProcs--;
+        drainQueue();
+        resolve(value);
+      };
+      try {
+        execFile(bin, args, { cwd, timeout: 15000, maxBuffer: 1 << 20, windowsHide: true },
+          (err, stdout) => finish(err ? undefined : String(stdout).trim()));
+      } catch {
+        finish(undefined);
+      }
+    };
+    if (activeProcs < MAX_CONCURRENT) start();
+    else procQueue.push(start);
   });
 }
 
@@ -36,49 +102,99 @@ function repoFromRemote(remote) {
 export default Plugin.define({
   id: "repo-stats",
   setup(context) {
-    // key: workspace directory -> { issues, prs, main, repo }
+    // key: workspace directory -> { issues, prs, main, repo, at }
     const [cache, setCache] = createSignal({});
-    const inFlight = new Set();
+    const inFlight = new Set();     // directories currently being refreshed
+    const activeDirs = new Set();   // directories a sidebar panel has rendered
+    const repoStats = new Map();    // repo -> last successful { at, issues, prs, last }
+    const repoInFlight = new Map(); // repo -> Promise (dedupes gh calls across worktrees)
     let stopped = false;
 
-    const refresh = async (cwd) => {
-      if (stopped || !cwd || inFlight.has(cwd)) return;
-      inFlight.add(cwd);
-      try {
-        const remote = await run("git", ["remote", "get-url", "origin"], cwd);
-        const repo = repoFromRemote(remote);
-        if (!repo) {
-          // No GitHub remote -> mark hidden so the panel hides itself.
-          setCache((prev) => ({ ...prev, [cwd]: { hidden: true, repo: "" } }));
-          return;
-        }
-        // Use the search API: `gh issue list` defaults to 30/page, so --json length
-        // undercounts any repo with more than 30 open issues.
+    const fresh = (at) => typeof at === "number" && Date.now() - at < REFRESH_MS;
+
+    // GitHub API stats are per repo, not per directory: share them across all
+    // worktrees of the same repository.
+    const fetchRepoStats = (repo, cwd) => {
+      const cached = repoStats.get(repo);
+      if (cached && fresh(cached.at)) return Promise.resolve(cached);
+      if (repoInFlight.has(repo)) return repoInFlight.get(repo);
+      const p = (async () => {
         const [issues, prs, last] = await Promise.all([
           run("gh", ["api", `search/issues?q=repo:${repo}+is:issue+is:open`, "--jq", ".total_count"], cwd),
           run("gh", ["api", `search/issues?q=repo:${repo}+is:pr+is:open`, "--jq", ".total_count"], cwd),
           run("gh", ["api", `repos/${repo}/branches/main`, "--jq", ".commit.commit.committer.date"], cwd),
         ]);
+        const entry = { at: Date.now(), issues, prs, last };
+        // Only cache good results; failures stay retryable after the dir TTL.
+        if (issues !== undefined || prs !== undefined) repoStats.set(repo, entry);
+        return entry;
+      })().finally(() => repoInFlight.delete(repo));
+      repoInFlight.set(repo, p);
+      return p;
+    };
+
+    const refresh = async (cwd) => {
+      if (stopped || !cwd || inFlight.has(cwd)) return;
+      const cur = cache()[cwd];
+      if (cur && fresh(cur.at)) return;
+      inFlight.add(cwd);
+      try {
+        const remote = await run("git", ["remote", "get-url", "origin"], cwd);
+        const repo = repoFromRemote(remote);
+        if (stopped) return;
+        if (!repo) {
+          // No GitHub remote -> mark hidden so the panel hides itself.
+          setCache((prev) => ({ ...prev, [cwd]: { hidden: true, repo: "", at: Date.now() } }));
+          return;
+        }
+        const stats = await fetchRepoStats(repo, cwd);
         if (stopped) return;
         setCache((prev) => ({
           ...prev,
-          [cwd]: { hidden: false, issues: issues ?? "?", prs: prs ?? "?", main: relativeTime(last), repo },
+          [cwd]: {
+            hidden: false,
+            // A failed/empty fetch shows a clear unknown state instead of a bare "?".
+            // The next refresh re-attempts, so transient errors are not sticky.
+            issues: stats.issues || "unknown",
+            prs: stats.prs || "unknown",
+            main: relativeTime(stats.last),
+            repo,
+            at: Date.now(),
+          },
         }));
+      } catch {
+        if (!stopped) {
+          setCache((prev) => ({
+            ...prev,
+            [cwd]: { hidden: false, issues: "unknown", prs: "unknown", main: "unknown", repo: prev[cwd]?.repo ?? "", at: Date.now() },
+          }));
+        }
       } finally {
         inFlight.delete(cwd);
       }
     };
 
+    // Only directories a panel actually rendered are ever refreshed. refresh()
+    // is a no-op while the cached entry is still fresh, so this stays quiet.
     const timer = setInterval(() => {
-      const s = context.data.session.list?.() ?? [];
-      for (const sess of s) {
-        const dir = sess?.location?.directory;
-        if (dir) void refresh(dir);
+      if (stopped) return;
+      for (const dir of activeDirs) {
+        const e = cache()[dir];
+        if (!e || !fresh(e.at)) void refresh(dir);
       }
-    }, REFRESH_MS);
+    }, CHECK_MS);
 
-    const muted = context.theme?.text?.muted ?? "#8b8b93";
-    const base = context.theme?.text?.base ?? "#d4d4d8";
+    // Read theme tokens reactively (context.theme is a live accessor). Reading
+    // them once at setup froze the colours of whichever mode was active when the
+    // plugin loaded, so after a light -> dark switch the text kept the light-mode
+    // navy on the dark panel background (unreadable contrast).
+    // context.theme.text.* are RGBA instances from @opentui/core, accepted
+    // directly by `fg`; avoid text.muted (too low contrast on light surfaces)
+    // and use text.base for every line.
+    const themeColors = () => ({
+      base: context.theme?.text?.base ?? (context.themeMode === "light" ? "#0d2a4a" : "#e8faff"),
+      bg: context.theme?.background?.raised?.base ?? context.theme?.background?.base,
+    });
 
     const release = context.ui.slot({
       append: "sidebar.content",
@@ -87,29 +203,43 @@ export default Plugin.define({
         const dir = () => context.data.session.get(sessionID)?.location?.directory;
         const entry = () => cache()[dir() ?? ""];
 
-        // Kick off a fetch for this workspace the first time the panel renders it.
+        // Kick off a fetch for this workspace the first time the panel renders
+        // it (or once the cached entry has expired) — never for other sessions.
         const d = dir();
-        if (d && !entry()) void refresh(d);
+        if (d) {
+          activeDirs.add(d);
+          const e = entry();
+          if (!e || !fresh(e.at)) void refresh(d);
+        }
 
+        const colors = themeColors();
         const header = _$createElement("text");
         _$insert(header, () => `Repo stats · ${entry()?.repo ?? ""}`);
-        _$setProp(header, "fg", muted);
+        _$setProp(header, "fg", colors.base);
 
         const issues = _$createElement("text");
         _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
-        _$setProp(issues, "fg", base);
+        _$setProp(issues, "fg", colors.base);
 
         const prs = _$createElement("text");
         _$insert(prs, () => `PRs: ${entry()?.prs ?? "…"}`);
-        _$setProp(prs, "fg", base);
+        _$setProp(prs, "fg", colors.base);
 
         const main = _$createElement("text");
         _$insert(main, () => `Main update: ${entry()?.main ?? "…"}`);
-        _$setProp(main, "fg", muted);
+        _$setProp(main, "fg", colors.base);
 
         const box = _$createElement("box");
         _$setProp(box, "flexDirection", "column");
+        _$setProp(box, "bg", colors.bg);
         for (const el of [header, issues, prs, main]) _$insertNode(box, el);
+
+        // Keep colours in sync when the user switches theme or light/dark mode.
+        createEffect(() => {
+          const t = themeColors();
+          for (const el of [header, issues, prs, main]) _$setProp(el, "fg", t.base);
+          _$setProp(box, "bg", t.bg);
+        });
 
         // Reactively hide the whole panel when this workspace has no GitHub remote.
         createEffect(() => {
