@@ -12,8 +12,6 @@ import { existsSync } from "node:fs";
 // ~140 git/gh processes at once and stall TUI input; now a workspace costs
 // 1 git + 3 gh per refresh at most, served from cache for REFRESH_MS.
 const REFRESH_MS = 30 * 60 * 1000;
-// Cheap liveness check: only refreshes entries that actually expired.
-const CHECK_MS = 60 * 1000;
 // Hard cap on concurrent child processes spawned by this plugin.
 const MAX_CONCURRENT = 2;
 
@@ -247,7 +245,6 @@ export default Plugin.define({
 
     return () => {
       stopped = true;
-      clearInterval(timer);
       release?.();
     };
   },
