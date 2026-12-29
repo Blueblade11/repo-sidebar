@@ -205,7 +205,7 @@ export default Plugin.define({
         }
 
         // Clicking the repo title opens the repository on GitHub in the user's
-        // browser. `a` is the OSC-8 link renderable; `onMouseUp` fires on click.
+        // browser. `onMouseUp` fires on the text renderable (hit-tested).
         const openRepo = () => {
           const repo = entry()?.repo;
           if (!repo) return;
@@ -219,20 +219,9 @@ export default Plugin.define({
 
         const colors = themeColors();
         const header = _$createElement("text");
-        const link = _$createElement("a");
-        _$insert(link, () => `Repo stats · ${entry()?.repo ?? ""}`);
-        // Hit-testing resolves layout renderables (text/box), so the click
-        // handler lives on the parent text. OSC-8 `href` must be a plain
-        // string — `_$setProp` does not unwrap accessors, and passing a
-        // function would emit its source text as the link URL.
+        _$insert(header, () => `Repo stats · ${entry()?.repo ?? ""}`);
         _$setProp(header, "onMouseUp", openRepo);
         _$setProp(header, "fg", colors.base);
-        _$setProp(link, "fg", colors.base);
-        _$insertNode(header, link);
-        createEffect(() => {
-          const repo = entry()?.repo;
-          _$setProp(link, "href", repo ? `https://github.com/${repo}` : undefined);
-        });
 
         const issues = _$createElement("text");
         _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
@@ -267,7 +256,7 @@ export default Plugin.define({
         // Keep colours in sync when the user switches theme or light/dark mode.
         createEffect(() => {
           const t = themeColors();
-          for (const el of [header, link, issues, prs, main]) _$setProp(el, "fg", t.base);
+          for (const el of [header, issues, prs, main]) _$setProp(el, "fg", t.base);
           _$setProp(box, "bg", t.bg);
         });
 
