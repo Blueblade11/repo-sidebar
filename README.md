@@ -2,9 +2,10 @@
 
 A tiny [OpenCode](https://opencode.ai) TUI sidebar plugin that shows GitHub stats for the **current session's workspace**:
 
-- number of open issues
-- number of open pull requests
-- how long ago the `main` branch was last updated
+- number of open issues and open pull requests (on one row)
+- how long ago the `main` branch was last updated (right-aligned)
+
+The `Repo stats · <owner>/<repo>` header is a clickable link that opens the repository on GitHub in your browser.
 
 It hides itself entirely when the workspace has no GitHub remote, so non-repo sessions stay clean.
 
