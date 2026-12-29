@@ -182,9 +182,11 @@ export default Plugin.define({
     // navy on the dark panel background (unreadable contrast).
     // context.theme.text.* are RGBA instances from @opentui/core, accepted
     // directly by `fg`; avoid text.muted (too low contrast on light surfaces)
-    // and use text.base for every line.
+    // and use text.base for every line. Clickable links borrow the theme's
+    // link colour (theme.markdown.link), as OpenCode's own <Link> does.
     const themeColors = () => ({
       base: context.theme?.text?.base ?? (context.themeMode === "light" ? "#0d2a4a" : "#e8faff"),
+      link: context.theme?.markdown?.link ?? (context.themeMode === "light" ? "#1d4ed8" : "#79b8ff"),
       bg: context.theme?.background?.raised?.base ?? context.theme?.background?.base,
     });
 
@@ -221,7 +223,7 @@ export default Plugin.define({
         const header = _$createElement("text");
         _$insert(header, () => `Repo stats · ${entry()?.repo ?? ""}`);
         _$setProp(header, "onMouseUp", openRepo);
-        _$setProp(header, "fg", colors.base);
+        _$setProp(header, "fg", colors.link);
 
         const issues = _$createElement("text");
         _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
@@ -231,32 +233,32 @@ export default Plugin.define({
         _$insert(prs, () => `   PRs: ${entry()?.prs ?? "…"}`);
         _$setProp(prs, "fg", colors.base);
 
+        const main = _$createElement("text");
+        _$insert(main, () => `${entry()?.main ?? "…"}`);
+        _$setProp(main, "fg", colors.base);
+
+        // Text renderables have no textAlign; a growing spacer pushes the
+        // last-update time to the right end of the counts row.
+        const spacer = _$createElement("box");
+        _$setProp(spacer, "flexGrow", 1);
+
         const countsRow = _$createElement("box");
         _$setProp(countsRow, "flexDirection", "row");
         _$insertNode(countsRow, issues);
         _$insertNode(countsRow, prs);
-
-        const main = _$createElement("text");
-        _$insert(main, () => `Main update: ${entry()?.main ?? "…"}`);
-        _$setProp(main, "fg", colors.base);
-
-        // Text renderables have no textAlign; a full-width row with flex-end
-        // justification right-aligns the "Main update" line.
-        const mainRow = _$createElement("box");
-        _$setProp(mainRow, "flexDirection", "row");
-        _$setProp(mainRow, "width", "100%");
-        _$setProp(mainRow, "justifyContent", "flex-end");
-        _$insertNode(mainRow, main);
+        _$insertNode(countsRow, spacer);
+        _$insertNode(countsRow, main);
 
         const box = _$createElement("box");
         _$setProp(box, "flexDirection", "column");
         _$setProp(box, "bg", colors.bg);
-        for (const el of [header, countsRow, mainRow]) _$insertNode(box, el);
+        for (const el of [header, countsRow]) _$insertNode(box, el);
 
         // Keep colours in sync when the user switches theme or light/dark mode.
         createEffect(() => {
           const t = themeColors();
-          for (const el of [header, issues, prs, main]) _$setProp(el, "fg", t.base);
+          _$setProp(header, "fg", t.link);
+          for (const el of [issues, prs, main]) _$setProp(el, "fg", t.base);
           _$setProp(box, "bg", t.bg);
         });
 
