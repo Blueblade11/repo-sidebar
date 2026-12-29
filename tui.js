@@ -226,11 +226,11 @@ export default Plugin.define({
         _$setProp(header, "fg", colors.link);
 
         const issues = _$createElement("text");
-        _$insert(issues, () => `Issues: ${entry()?.issues ?? "…"}`);
+        _$insert(issues, () => `🐛 ${entry()?.issues ?? "…"}`);
         _$setProp(issues, "fg", colors.base);
 
         const prs = _$createElement("text");
-        _$insert(prs, () => `   PRs: ${entry()?.prs ?? "…"}`);
+        _$insert(prs, () => `   🔀 ${entry()?.prs ?? "…"}`);
         _$setProp(prs, "fg", colors.base);
 
         const main = _$createElement("text");
