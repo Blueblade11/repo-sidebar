@@ -234,7 +234,7 @@ export default Plugin.define({
         _$setProp(prs, "fg", colors.base);
 
         const main = _$createElement("text");
-        _$insert(main, () => `${entry()?.main ?? "…"}`);
+        _$insert(main, () => `🕒 ${entry()?.main ?? "…"}`);
         _$setProp(main, "fg", colors.base);
 
         // Text renderables have no textAlign; a growing spacer pushes the

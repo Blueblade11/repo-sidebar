@@ -2,7 +2,7 @@
 
 A tiny [OpenCode](https://opencode.ai) TUI sidebar plugin that shows GitHub stats for the **current session's workspace**:
 
-- number of open issues, open pull requests, and how long ago the `main` branch was last updated (all on one row, with the relative time at the right end)
+- number of open issues, open pull requests, and how long ago the `main` branch was last updated (all on one row, with the relative time at the right end prefixed by 🕒, e.g. `🕒 2h ago`)
 
 The `Repo stats · <owner>/<repo>` header is a clickable (theme link-coloured) title that opens the repository on GitHub in your browser.
 
